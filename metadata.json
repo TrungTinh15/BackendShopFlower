@@ -1,0 +1,5 @@
+{
+  "name": "Flower Shop Backend",
+  "description": "A full-stack backend for a flower shop with MongoDB, Express, and React.",
+  "requestFramePermissions": []
+}
