@@ -1,6 +1,4 @@
 import express, { Request, Response, NextFunction } from 'express';
-import { createServer as createViteServer } from 'vite';
-import path from 'path';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
@@ -27,30 +25,35 @@ async function startServer() {
   const app = express();
   const PORT = process.env.PORT || 5000;
 
-  // --- 1. KẾT NỐI DATABASE ---
+  // =========================
+  // Kết nối MongoDB
+  // =========================
   let MONGODB_URI = process.env.MONGODB_URI;
 
   if (!MONGODB_URI) {
-    console.log('⚠️ Không tìm thấy MONGODB_URI. Đang khởi tạo Database ảo (In-Memory)...');
+    console.log('⚠️ Không tìm thấy MONGODB_URI. Khởi tạo MongoDB Memory...');
     const mongoServer = await MongoMemoryServer.create();
     MONGODB_URI = mongoServer.getUri();
   }
 
   try {
     await mongoose.connect(MONGODB_URI);
-    console.log(`✅ MongoDB Connected: ${MONGODB_URI.includes('127.0.0.1') ? 'Dữ liệu ảo (RAM)' : 'Dữ liệu thật (Cloud)'}`);
+    console.log('✅ MongoDB Connected');
   } catch (err) {
-    console.error('❌ Lỗi kết nối MongoDB:', err);
+    console.error('❌ MongoDB Connection Error:', err);
+    process.exit(1);
   }
 
-  // --- 2. MIDDLEWARE CƠ BẢN ---
+  // =========================
+  // Middleware
+  // =========================
   app.use(cors());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
 
-  // --- 3. ĐĂNG KÝ CÁC ROUTE API ---
-  console.log('🚀 Đang khởi động các dịch vụ API...');
-
+  // =========================
+  // API Routes
+  // =========================
   app.use('/api/auth', authRoutes);
   app.use('/api/products', productRoutes);
   app.use('/api/orders', orderRoutes);
@@ -63,59 +66,62 @@ async function startServer() {
   app.use('/api/addresses', addressRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/contact', contactRoutes);
+
   app.post('/api/seed', seedData);
 
-  // Route kiểm tra sức khỏe hệ thống (Dùng để test Postman)
+  // =========================
+  // Health Check
+  // =========================
   app.get('/api/health', (req: Request, res: Response) => {
     res.status(200).json({
+      success: true,
       status: 'ok',
-      message: 'Flower Shop API is running perfectly',
-      dbConnection: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected',
-      timestamp: new Date()
+      message: 'Flower Shop API is running',
+      dbConnection:
+        mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected',
+      timestamp: new Date(),
     });
   });
 
-  // --- 4. XỬ LÝ LỖI 404 CHO API (QUAN TRỌNG) ---
-  // Chặn không cho Vite trả về HTML nếu gọi sai đường dẫn /api
+  // =========================
+  // Route gốc
+  // =========================
+  app.get('/', (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      message: 'Flower Shop Backend Running',
+    });
+  });
+
+  // =========================
+  // 404 API
+  // =========================
   app.use('/api', (req: Request, res: Response) => {
     res.status(404).json({
       success: false,
-      message: `Đường dẫn API [${req.method}] ${req.originalUrl} không tồn tại!`
+      message: `API ${req.method} ${req.originalUrl} không tồn tại`,
     });
   });
 
-  // --- 5. TÍCH HỢP FRONTEND (VITE HOẶC STATIC) ---
-  if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: { port: 24679 } },
-      appType: 'spa',
-    });
-    // Chỉ chạy Vite middleware cho các request không phải /api
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req: Request, res: Response) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
-  }
+  // =========================
+  // Error Handler
+  // =========================
+  app.use(
+    (err: any, req: Request, res: Response, next: NextFunction) => {
+      console.error(err);
 
-  // --- 6. MIDDLEWARE XỬ LÝ LỖI TOÀN CỤC ---
-  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
-    const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
-    res.status(statusCode).json({
-      success: false,
-      message: err.message || 'Lỗi Server nội bộ',
-      stack: process.env.NODE_ENV === 'production' ? null : err.stack,
-    });
-  });
+      res.status(err.status || 500).json({
+        success: false,
+        message: err.message || 'Internal Server Error',
+      });
+    }
+  );
 
-  // --- 7. LẮNG NGHE CỔNG ---
+  // =========================
+  // Start Server
+  // =========================
   app.listen(PORT, () => {
-    console.log(`-----------------------------------------------`);
-    console.log(`🚀 Server đang chạy tại: http://localhost:${PORT}`);
-    console.log(`📡 API Health Check: http://localhost:${PORT}/api/health`);
-    console.log(`-----------------------------------------------`);
+    console.log(`🚀 Server running on port ${PORT}`);
   });
 }
 
